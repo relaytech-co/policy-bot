@@ -966,6 +966,29 @@ func TestLatestConclusions(t *testing.T) {
 		assert.Equal(t, map[string][]string{"b.yml": {"success"}}, conclusions)
 	})
 
+	t.Run("sameStartTimeKeepsTheHigherID", func(t *testing.T) {
+		// One push can start a workflow twice in the same second, with the first run cancelled by the second
+		older := run("a.yml", "pull_request", "completed", "cancelled", at(20))
+		older.ID = github.Ptr(int64(1))
+		newer := run("a.yml", "pull_request", "completed", "success", at(20))
+		newer.ID = github.Ptr(int64(2))
+
+		expected := map[string][]string{"a.yml": {"success"}}
+		assert.Equal(t, expected, latestConclusions([]*github.WorkflowRun{older, newer}), "older run listed first")
+		assert.Equal(t, expected, latestConclusions([]*github.WorkflowRun{newer, older}), "newer run listed first")
+	})
+
+	t.Run("reRunOfLowerIDReplacesHigherID", func(t *testing.T) {
+		// A re-run keeps its ID and starts later
+		reRun := run("a.yml", "pull_request", "completed", "success", at(30))
+		reRun.ID = github.Ptr(int64(1))
+		other := run("a.yml", "pull_request", "completed", "failure", at(20))
+		other.ID = github.Ptr(int64(2))
+
+		conclusions := latestConclusions([]*github.WorkflowRun{reRun, other})
+		assert.Equal(t, map[string][]string{"a.yml": {"success"}}, conclusions)
+	})
+
 	t.Run("queuedRunFallsBackToCreatedAt", func(t *testing.T) {
 		queued := run("a.yml", "pull_request", "queued", "", nil)
 		queued.CreatedAt = at(30)

@@ -1018,14 +1018,16 @@ func furtherAlong(a, b *github.WorkflowRun) bool {
 }
 
 // latestConclusions is the conclusion of the newest run of each workflow, per event that triggered it.
-// The newest run is the one that started last, whether or not it has finished, because otherwise a run started after
+// The newest run is the one newestRuns picks, whether or not it has finished, because otherwise a run started after
 // an earlier one failed, such as by reopening the pull request or re-running the workflow, reads as that failure until
 // it finishes. A workflow whose newest run for any event has not finished is left out, so the policy waits for it.
 func latestConclusions(runs []*github.WorkflowRun) map[string][]string {
 	return conclusionsOf(newestRuns(runs))
 }
 
-// newestRuns is the run that started last for each workflow path and event.
+// newestRuns is the run that started last for each workflow path and event. GitHub's timestamps are only to the
+// second, so when two runs have the same start time it is the one with the higher ID, because GitHub gives newer runs
+// higher IDs. The start time is compared first because a re-run keeps its ID and gets a later start time.
 func newestRuns(runs []*github.WorkflowRun) map[string]map[string]*github.WorkflowRun {
 	latest := make(map[string]map[string]*github.WorkflowRun)
 	for _, run := range runs {
@@ -1036,7 +1038,7 @@ func newestRuns(runs []*github.WorkflowRun) map[string]map[string]*github.Workfl
 		}
 
 		previous := eventRuns[run.GetEvent()]
-		if previous != nil && startedAt(run).Before(startedAt(previous)) {
+		if previous != nil && startedBefore(run, previous) {
 			continue
 		}
 		eventRuns[run.GetEvent()] = run
@@ -1061,6 +1063,14 @@ func conclusionsOf(latest map[string]map[string]*github.WorkflowRun) map[string]
 		}
 	}
 	return conclusions
+}
+
+// startedBefore reports whether a started before b, going by their IDs when their start times are equal.
+func startedBefore(a, b *github.WorkflowRun) bool {
+	if order := startedAt(a).Compare(startedAt(b)); order != 0 {
+		return order < 0
+	}
+	return a.GetID() < b.GetID()
 }
 
 // startedAt is when the run's latest attempt started. A re-run keeps the run's created_at and moves run_started_at,
